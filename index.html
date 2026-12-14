@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>貝特-布洛赫能量損失 Bethe–Bloch Stopping Power</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif;background:#0b1020;color:#e8ecf8}
+header{padding:22px 18px 8px;max-width:1180px;margin:auto}h1{margin:0;font-size:clamp(23px,4vw,38px)}h1 span{color:#5ee0c0;font-size:.52em;display:block;letter-spacing:.08em}
+.sub{color:#aab4d4;line-height:1.6}.wrap{max-width:1180px;margin:auto;padding:14px;display:grid;grid-template-columns:340px 1fr;gap:16px}
+@media(max-width:820px){.wrap{grid-template-columns:1fr}}
+.card{background:#141b33;border:1px solid #2a3358;border-radius:16px;padding:16px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+label{display:block;margin:14px 0 5px;color:#c6cdea;font-size:14px}label b{float:right;color:#5ee0c0}
+input[type=range]{width:100%;accent-color:#5ee0c0}select,button{width:100%;padding:10px;border-radius:10px;border:1px solid #39436e;background:#0e1430;color:#fff;font-size:15px}
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}button{cursor:pointer}button:hover{background:#1d2650}
+canvas{width:100%;height:auto;background:#070b18;border-radius:12px;border:1px solid #2a3358}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:10px;margin:12px 0}
+.stat{background:#0e1430;border-radius:12px;padding:12px}.stat small{color:#93a0c7;display:block}.stat strong{font-size:20px;color:#9df0da}
+.note{color:#93a0c7;font-size:13px;line-height:1.65}footer{max-width:1180px;margin:auto;padding:8px 18px 30px;color:#7f8ab3;font-size:13px;line-height:1.7}
+.eq{background:#0e1430;padding:10px 12px;border-radius:10px;font-family:ui-monospace,monospace;font-size:12.5px;overflow:auto;line-height:1.6}
+.chk{display:flex;gap:8px;align-items:center;margin-top:14px;color:#c6cdea;font-size:14px}.chk input{width:18px;height:18px;accent-color:#5ee0c0}
+</style></head><body>
+<header><h1>貝特-布洛赫能量損失<span>BETHE–BLOCH STOPPING POWER &amp; BRAGG PEAK</span></h1>
+<p class="sub">帶電粒子穿過物質時以電離方式損失能量；速度越慢、損失越快，於射程末端形成尖銳的布拉格峰（Bragg peak）——這正是質子治療能把劑量集中在腫瘤深處的物理基礎。</p></header>
+<div class="wrap">
+<section class="card"><h2>參數</h2>
+<label>粒子</label><select id="particle">
+<option value="proton">質子 proton (z=1)</option>
+<option value="alpha">α 粒子 (z=2)</option>
+<option value="carbon">碳離子 ¹²C⁶⁺ (z=6)</option></select>
+<label>動能（MeV，碳離子為總能量）<b id="eV"></b></label><input id="energy" type="range" min="10" max="400" step="1" value="150">
+<label>材料層組合</label><select id="stack">
+<option value="water">純水（組織等效）</option>
+<option value="al">水 + 鋁板 2 cm + 水</option>
+<option value="pb">水 + 鉛板 0.5 cm + 水</option>
+<option value="bone">水 + 骨骼層 3 cm + 水</option>
+<option value="air">空氣（長射程）</option></select>
+<label class="chk"><input type="checkbox" id="sobp"> 擴展布拉格峰 SOBP（多能量疊加）</label>
+<label class="chk"><input type="checkbox" id="mc" checked> 蒙地卡羅射程歧離（MC straggling）</label>
+<div class="btns">
+<button data-preset="therapy">質子治療 150 MeV</button><button data-preset="eye">眼部治療 62 MeV</button>
+<button data-preset="alpha">α 粒子 5.5 MeV</button><button data-preset="carbon">碳離子 2400 MeV</button></div>
+<div class="eq">−dE/dx = K·z²·(Z/A)·ρ/β² · [ ½ln(2mₑc²β²γ²T<sub>max</sub>/I²) − β² ]</div>
+<p class="note">K = 0.307075 MeV·cm²/mol。近似說明：省略密度效應與殼層修正；低能量端以有效電荷衰減因子近似修正，使阻止本領在射程末端轉折下降（真實布拉格峰形狀）。材料參數（Z/A、平均激發能 I、密度）採 PDG 近似值，屬教學模型。</p>
+</section>
+<section class="card"><h2>深度劑量曲線（布拉格曲線）</h2>
+<canvas id="cv" width="680" height="400"></canvas>
+<div class="stats">
+<div class="stat"><small>射程 Range</small><strong id="range">—</strong></div>
+<div class="stat"><small>布拉格峰深度</small><strong id="peakDepth">—</strong></div>
+<div class="stat"><small>峰 / 入口劑量比</small><strong id="ratio">—</strong></div>
+<div class="stat"><small>入口阻止本領</small><strong id="entrance">—</strong></div>
+<div class="stat"><small>MC 射程 σ</small><strong id="sigma">—</strong></div>
+<div class="stat"><small>β（入口）</small><strong id="beta">—</strong></div>
+</div>
+<h3>質量阻止本領 vs 能量（最小電離）</h3>
+<canvas id="cv2" width="680" height="220"></canvas>
+<p class="note">下圖為 log–log 曲線：低能端 ∝ 1/β² 上升、高能端對數上升，中間在 βγ≈3 附近出現寬廣的最小電離（minimum ionizing）平台——高能宇宙線緲子即以此速率穿過物質。上圖灰色直方圖為蒙地卡羅模擬的停止深度分布（射程歧離）。</p>
+</section></div>
+<footer>免責聲明：本頁為非營利教育用途之教學模型，貝特-布洛赫公式採近似（無密度／殼層修正、低能端為示意修正），結果僅供教學理解，不可用於放射治療計畫、輻射防護或工程設計。</footer>
+<script>
+"use strict";
+var K_BB=0.307075, ME=0.51099895; // MeV
+var PARTICLES={proton:{z:1,mass:938.272,A:1,name:"質子"},
+ alpha:{z:2,mass:3727.379,A:4,name:"α 粒子"},
+ carbon:{z:6,mass:11174.86,A:12,name:"碳離子"}};
+var MATERIALS={water:{ZA:0.55509,I:75e-6,rho:1.0,name:"水"},
+ aluminium:{ZA:0.48181,I:166e-6,rho:2.70,name:"鋁"},
+ lead:{ZA:0.39575,I:823e-6,rho:11.35,name:"鉛"},
+ bone:{ZA:0.53000,I:106e-6,rho:1.85,name:"骨骼（近似）"},
+ air:{ZA:0.49919,I:85.7e-6,rho:0.001205,name:"空氣"}};
+var STACKS={water:[["water",1e9]],al:[["water",5],["aluminium",2],["water",1e9]],
+ pb:[["water",5],["lead",0.5],["water",1e9]],bone:[["water",5],["bone",3],["water",1e9]],
+ air:[["air",1e9]]};
+function betaGamma(E,mass){var g=1+E/mass;return {gamma:g,beta:Math.sqrt(1-1/(g*g))};}
+function tMax(E,particle){var bg=betaGamma(E,particle.mass),r=ME/particle.mass;
+ return 2*ME*bg.beta*bg.beta*bg.gamma*bg.gamma/(1+2*bg.gamma*r+r*r);}
+/* Mass stopping power MeV cm^2/g, Bethe-Bloch (no density/shell corr.),
+   with low-energy effective-charge turnover (teaching approximation). */
+function stoppingPowerMass(E,particle,material){
+ if(E<=0)return 0;
+ var bg=betaGamma(E,particle.mass),b2=bg.beta*bg.beta;
+ var arg=2*ME*b2*bg.gamma*bg.gamma*tMax(E,particle)/(material.I*material.I);
+ var bracket=0.5*Math.log(arg)-b2;
+ if(bracket<0.05)bracket=0.05;
+ var S=K_BB*particle.z*particle.z*material.ZA/b2*bracket;
+ var Eu=E/particle.A, Ec=0.25; // MeV/u turnover scale
+ var f=1/(1+Math.pow(Ec/Math.max(Eu,1e-6),1.1));
+ return S*f;
+}
+function stoppingPowerLinear(E,particle,material){return stoppingPowerMass(E,particle,material)*material.rho;}
+function materialAt(stack,x){var acc=0;
+ for(var i=0;i<stack.length;i++){if(x<acc+stack[i][1])return MATERIALS[stack[i][0]];acc+=stack[i][1];}
+ return MATERIALS[stack[stack.length-1][0]];}
+/* Integrate dE/dx through layered stack. Adaptive steps (<=0.4% energy/step).
+   Returns curve [{x,E,S}], range, peak depth / values. */
+function integrate(E0,particle,stack,opts){
+ opts=opts||{};var rng=opts.rng||null;
+ var x=0,E=E0,curve=[{x:0,E:E,S:stoppingPowerLinear(E,particle,materialAt(stack,0))}];
+ var guard=0;
+ while(E>0.02*particle.A&&guard++<200000){
+   var mat=materialAt(stack,x),S=stoppingPowerLinear(E,particle,mat);
+   if(!(S>0))break;
+   var dx=Math.min(0.004*E/S,0.05/Math.max(mat.rho,0.002)); if(dx<1e-6)dx=1e-6;
+   var dE=S*dx;
+   if(rng){ // Bohr straggling variance (approx): sigma^2 = 0.157*(Z/A)*rho*z^2*dx  MeV^2
+     var sig=Math.sqrt(0.157*mat.ZA*mat.rho*particle.z*particle.z*dx);
+     dE+=gauss(rng)*sig; if(dE<0)dE=0;
+   }
+   E-=dE;x+=dx;
+   if(!opts.quiet)curve.push({x:x,E:Math.max(E,0),S:stoppingPowerLinear(Math.max(E,0),particle,materialAt(stack,x))});
+ }
+ if(opts.quiet)return {curve:curve,range:x,peakDepth:x,peakS:0,entranceS:curve[0].S};
+ /* Dose curve = single-particle stopping convolved with Gaussian range
+    straggling (sigma ~ 0.8% of range): smears the terminal spike into the
+    observed Bragg peak slightly before the mean range. */
+ var NG=500,sigma=Math.max(0.008*x,x/NG),grid=[],raw=[];
+ for(var gi=0;gi<=NG;gi++){var gx=x*1.03*gi/NG;
+   var lo=0,hi=curve.length-1;
+   if(gx>=curve[hi].x)raw.push(0);
+   else{while(hi-lo>1){var mid=(lo+hi)>>1;if(curve[mid].x<gx)lo=mid;else hi=mid;}raw.push(curve[lo].S);}
+   grid.push(gx);}
+ var dg=grid[1]-grid[0],kw=Math.max(1,Math.round(3*sigma/dg)),dose=[];
+ for(var gj=0;gj<=NG;gj++){var sum=0,wsum=0;
+   for(var kk=-kw;kk<=kw;kk++){var idx=gj+kk;if(idx<0||idx>NG)continue;
+     var wgt=Math.exp(-0.5*Math.pow(kk*dg/sigma,2));sum+=wgt*raw[idx];wsum+=wgt;}
+   dose.push({x:grid[gj],S:sum/wsum});}
+ var peak=dose[0];for(var i=0;i<dose.length;i++)if(dose[i].S>peak.S)peak=dose[i];
+ return {curve:dose,rawCurve:curve,range:x,peakDepth:peak.x,peakS:peak.S,entranceS:dose[0].S};
+}
+function mulberry(seed){var a=seed>>>0;return function(){a|=0;a=a+0x6D2B79F5|0;
+ var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;
+ return((t^t>>>14)>>>0)/4294967296;};}
+function gauss(rng){var u=0,v=0;while(u===0)u=rng();while(v===0)v=rng();
+ return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);}
+function monteCarlo(E0,particle,stack,n,seed){
+ var rng=mulberry(seed||12345),ranges=[];
+ for(var i=0;i<n;i++)ranges.push(integrate(E0,particle,stack,{rng:rng,quiet:true}).range);
+ var mean=ranges.reduce(function(s,v){return s+v;},0)/n;
+ var sd=Math.sqrt(ranges.reduce(function(s,v){return s+(v-mean)*(v-mean);},0)/n);
+ return {ranges:ranges,mean:mean,sd:sd};
+}
+/* SOBP: sum of Bragg curves at energies E0, 0.97E0, ... with weights ~ 1/range spacing */
+function sobpCurve(E0,particle,stack){
+ var base=integrate(E0,particle,stack),curves=[];
+ for(var f=1;f>=0.72;f-=0.04)curves.push({w:Math.pow(f,-0.6),r:integrate(E0*f,particle,stack)});
+ var pts=base.curve.map(function(p){
+   var s=0;curves.forEach(function(c){
+     // interpolate S of curve c at depth p.x
+     var cv=c.r.curve;if(p.x>cv[cv.length-1].x)return;
+     var lo=0,hi=cv.length-1;while(hi-lo>1){var mid=(lo+hi)>>1;if(cv[mid].x<p.x)lo=mid;else hi=mid;}
+     s+=c.w*cv[lo].S;});
+   return {x:p.x,S:s};});
+ var peak=pts[0];pts.forEach(function(p){if(p.S>peak.S)peak=p;});
+ return {curve:pts,range:base.range,peakDepth:peak.x,peakS:peak.S,entranceS:pts[0].S};
+}
+function minIonizing(particle,material){ // scan for minimum mass stopping power
+ var best={E:0,S:Infinity};
+ for(var le=-1;le<=5;le+=0.01){var E=Math.pow(10,le)*particle.A;
+   var S=stoppingPowerMass(E,particle,material);if(S<best.S)best={E:E,S:S};}
+ return best;
+}
+function $(id){return document.getElementById(id);}
+var state={};
+function ctxOf(id){var c=$(id);if(!c)return null;try{return c.getContext("2d");}catch(e){return null;}}
+function drawCurve(res,mcRes,stack){
+ var ctx=ctxOf("cv");if(!ctx)return;var cv=$("cv"),W=cv.width,H=cv.height;
+ ctx.fillStyle="#070b18";ctx.fillRect(0,0,W,H);
+ var xmax=res.range*1.12||1,ymax=res.peakS*1.15||1;
+ var L=52,R=14,T=16,B=36;
+ function X(x){return L+(W-L-R)*x/xmax;} function Y(s){return H-B-(H-T-B)*s/ymax;}
+ // layer shading
+ var acc=0,cols={water:"rgba(60,120,255,.07)",aluminium:"rgba(200,200,210,.13)",lead:"rgba(160,120,255,.16)",bone:"rgba(255,220,160,.12)",air:"rgba(255,255,255,.03)"};
+ stack.forEach(function(layer){var x1=Math.min(acc+layer[1],xmax);
+   ctx.fillStyle=cols[layer[0]]||"transparent";ctx.fillRect(X(acc),T,X(x1)-X(acc),H-T-B);
+   if(layer[1]<1e8&&X(x1)-X(acc)>26){ctx.fillStyle="#aab4d4";ctx.font="11px sans-serif";
+     ctx.fillText(MATERIALS[layer[0]].name,X(acc)+3,T+13);}
+   acc+=layer[1];});
+ ctx.strokeStyle="#39436e";ctx.beginPath();ctx.moveTo(L,T);ctx.lineTo(L,H-B);ctx.lineTo(W-R,H-B);ctx.stroke();
+ if(mcRes){var bins=new Array(60).fill(0),bmax=0;
+   mcRes.ranges.forEach(function(r){var i=Math.min(59,Math.floor(r/xmax*60));bins[i]++;if(bins[i]>bmax)bmax=bins[i];});
+   ctx.fillStyle="rgba(170,180,212,.35)";
+   bins.forEach(function(v,i){if(!v)return;var h=(H-T-B)*0.55*v/bmax;
+     ctx.fillRect(X(i*xmax/60),H-B-h,(W-L-R)/60-1,h);});}
+ ctx.strokeStyle="#5ee0c0";ctx.lineWidth=2.5;ctx.beginPath();
+ res.curve.forEach(function(p,i){var px=X(p.x),py=Y(p.S);if(i===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);});
+ ctx.stroke();ctx.lineWidth=1;
+ ctx.fillStyle="#ffd08a";ctx.beginPath();ctx.arc(X(res.peakDepth),Y(res.peakS),4,0,7);ctx.fill();
+ ctx.fillStyle="#93a0c7";ctx.font="12px sans-serif";
+ ctx.fillText("深度 (cm) →  射程 "+res.range.toFixed(2)+" cm",L,H-12);
+ ctx.fillText("−dE/dx (MeV/cm)",6,T+4);
+}
+function drawStopping(particle,material){
+ var ctx=ctxOf("cv2");if(!ctx)return;var cv=$("cv2"),W=cv.width,H=cv.height;
+ ctx.fillStyle="#070b18";ctx.fillRect(0,0,W,H);
+ var L=52,R=14,T=14,B=32,emin=-1,emax=5; // log10 MeV/u
+ var pts=[],smin=Infinity,smax=0;
+ for(var le=emin;le<=emax;le+=0.03){var E=Math.pow(10,le)*particle.A;
+   var S=stoppingPowerMass(E,particle,material);pts.push([le,S]);
+   smin=Math.min(smin,S);smax=Math.max(smax,S);}
+ var lmin=Math.floor(Math.log10(smin)),lmax=Math.ceil(Math.log10(smax));
+ function X(le){return L+(W-L-R)*(le-emin)/(emax-emin);}
+ function Y(S){return H-B-(H-T-B)*(Math.log10(S)-lmin)/(lmax-lmin);}
+ ctx.strokeStyle="#39436e";ctx.beginPath();ctx.moveTo(L,T);ctx.lineTo(L,H-B);ctx.lineTo(W-R,H-B);ctx.stroke();
+ ctx.strokeStyle="#ffb454";ctx.lineWidth=2.5;ctx.beginPath();
+ pts.forEach(function(p,i){if(i===0)ctx.moveTo(X(p[0]),Y(p[1]));else ctx.lineTo(X(p[0]),Y(p[1]));});
+ ctx.stroke();ctx.lineWidth=1;
+ var mi=minIonizing(particle,material);
+ ctx.fillStyle="#7be495";ctx.beginPath();ctx.arc(X(Math.log10(mi.E/particle.A)),Y(mi.S),4,0,7);ctx.fill();
+ ctx.fillStyle="#93a0c7";ctx.font="12px sans-serif";
+ ctx.fillText("動能 (MeV/u, log) →",L,H-10);
+ ctx.fillText("最小電離 ≈ "+mi.S.toFixed(2)+" MeV·cm²/g @ "+(mi.E/particle.A).toFixed(0)+" MeV/u",L+8,T+14);
+}
+function update(){
+ var particle=PARTICLES[$("particle").value];
+ var E=+$("energy").value;
+ if($("particle").value==="alpha"&&state.presetEnergy)E=state.presetEnergy;
+ if($("particle").value==="carbon"&&state.presetEnergy)E=state.presetEnergy;
+ $("eV").textContent=E+" MeV";
+ var stack=STACKS[$("stack").value];
+ var res=$("sobp").checked?sobpCurve(E,particle,stack):integrate(E,particle,stack);
+ var mcRes=null;
+ if($("mc").checked&&stack[0][0]!=="air")mcRes=monteCarlo(E,particle,stack,160,12345);
+ state.result=res;state.mc=mcRes;state.energy=E;
+ var unit=stack[0][0]==="air"?" m":" cm",scale=stack[0][0]==="air"?0.01:1;
+ $("range").textContent=(res.range*scale).toFixed(2)+unit;
+ $("peakDepth").textContent=(res.peakDepth*scale).toFixed(2)+unit;
+ $("ratio").textContent=(res.peakS/res.entranceS).toFixed(1)+"×";
+ $("entrance").textContent=res.entranceS.toFixed(2)+" MeV/cm";
+ $("sigma").textContent=mcRes?mcRes.sd.toFixed(3)+" cm":"—";
+ $("beta").textContent=betaGamma(E,particle.mass).beta.toFixed(3);
+ drawCurve(res,mcRes,stack);
+ drawStopping(particle,MATERIALS[stack[0][0]]);
+}
+["particle","energy","stack","sobp","mc"].forEach(function(id){var el=$(id);
+ if(el)el.addEventListener("input",function(){if(id==="energy")state.presetEnergy=null;update();});});
+var PRESETS={therapy:{p:"proton",E:150,stack:"water"},eye:{p:"proton",E:62,stack:"water"},
+ alpha:{p:"alpha",E:5.5,stack:"water"},carbon:{p:"carbon",E:2400,stack:"water"}};
+document.querySelectorAll("[data-preset]").forEach(function(b){b.addEventListener("click",function(){
+ var p=PRESETS[b.getAttribute("data-preset")];
+ $("particle").value=p.p;$("stack").value=p.stack;
+ $("energy").value=Math.min(400,Math.max(10,p.E));state.presetEnergy=p.E;update();
+});});
+window.__app={stoppingPowerMass:stoppingPowerMass,stoppingPowerLinear:stoppingPowerLinear,
+ integrate:integrate,monteCarlo:monteCarlo,sobpCurve:sobpCurve,minIonizing:minIonizing,
+ betaGamma:betaGamma,PARTICLES:PARTICLES,MATERIALS:MATERIALS,STACKS:STACKS,state:state,update:update};
+update();
+</script></body></html>
